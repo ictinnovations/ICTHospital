@@ -108,4 +108,70 @@ class DashboardTest extends TestCase
         $this->assertSame(1, $response->viewData('occupiedBeds'));
         $this->assertSame(3, $response->viewData('freeBeds'));
     }
+
+    private function roleUser(string $group, array $permissions): User
+    {
+        foreach ($permissions as $permission) {
+            \Illuminate\Support\Facades\DB::table('permission')->updateOrInsert(
+                ['permission_name' => $permission, 'permission_group' => strtolower($group)],
+                ['permission_type' => 'yes', 'created_at' => now(), 'updated_at' => now()]
+            );
+        }
+        \App\Support\Permissions::flush();
+
+        return User::create([
+            'firstname' => 'Test', 'lastname' => $group, 'login' => strtolower($group) . 'dash',
+            'email' => strtolower($group) . 'dash@example.test', 'desc' => '', 'group' => $group,
+            'password' => bcrypt('secret'),
+        ]);
+    }
+
+    public function test_doctor_sees_only_cards_for_screens_the_role_can_open(): void
+    {
+        \Illuminate\Support\Facades\DB::table('accounting')->insert(
+            ['name' => 'Donations', 'type' => 'Income', 'amount' => 10000, 'date' => '2026-10-01', 'description' => '']
+        );
+        $this->actingAs($this->roleUser('Doctor', ['patient_view', 'appointment_view', 'prescription_view']));
+
+        $response = $this->get('/dashboard')->assertOk()
+            ->assertSee('Patients')
+            ->assertSee('Appointments')
+            ->assertSee('Prescriptions')
+            ->assertDontSee('Finance')
+            ->assertDontSee('Bed occupancy')
+            ->assertDontSee('>Staff<', false)
+            ->assertDontSee('>Doctors<', false)
+            ->assertDontSee('Lab tests')
+            ->assertDontSee('Medicines');
+
+        // hidden figures are not computed, so they cannot leak into the page
+        $this->assertEquals(0.0, $response->viewData('income'));
+        $this->assertSame(0, $response->viewData('totalStaff'));
+        $this->assertFalse($response->viewData('show')['finance']);
+        $this->assertTrue($response->viewData('show')['patients']);
+    }
+
+    public function test_role_with_no_dashboard_permissions_gets_a_pointer_to_the_menu(): void
+    {
+        $this->actingAs($this->roleUser('Nurse', []));
+
+        $this->get('/dashboard')->assertOk()
+            ->assertSee('Your role has no dashboard figures')
+            ->assertDontSee('Finance')
+            ->assertDontSee('Recent patients');
+    }
+
+    public function test_admin_still_sees_every_card(): void
+    {
+        $this->actingAs(User::create([
+            'firstname' => 'Test', 'lastname' => 'Admin', 'login' => 'admindash',
+            'email' => 'admindash@example.test', 'desc' => '', 'group' => 'Admin',
+            'password' => bcrypt('secret'),
+        ]));
+
+        $response = $this->get('/dashboard')->assertOk()
+            ->assertSee('Finance')->assertSee('Bed occupancy')->assertSee('Recent appointments')
+            ->assertDontSee('Your role has no dashboard figures');
+        $this->assertNotContains(false, $response->viewData('show'));
+    }
 }

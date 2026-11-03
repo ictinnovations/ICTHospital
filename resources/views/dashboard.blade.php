@@ -33,6 +33,7 @@
 
 {{-- headline counts --}}
 <div class="row">
+  @if ($show['patients'])
   <div class="col-md-3 col-sm-6">
     <div class="ich-card">
       <i class="fas fa-user-injured ich-icon"></i>
@@ -40,6 +41,8 @@
       <div class="ich-label">Patients</div>
     </div>
   </div>
+  @endif
+  @if ($show['appointments'])
   <div class="col-md-3 col-sm-6">
     <div class="ich-card">
       <i class="fas fa-calendar-check ich-icon"></i>
@@ -47,6 +50,8 @@
       <div class="ich-label">Appointments</div>
     </div>
   </div>
+  @endif
+  @if ($show['doctors'])
   <div class="col-md-3 col-sm-6">
     <div class="ich-card">
       <i class="fas fa-user-md ich-icon"></i>
@@ -54,6 +59,8 @@
       <div class="ich-label">Doctors</div>
     </div>
   </div>
+  @endif
+  @if ($show['staff'])
   <div class="col-md-3 col-sm-6">
     <div class="ich-card">
       <i class="fas fa-users ich-icon"></i>
@@ -61,10 +68,12 @@
       <div class="ich-label">Staff</div>
     </div>
   </div>
+  @endif
 </div>
 
 {{-- beds + money --}}
 <div class="row">
+  @if ($show['beds'])
   <div class="col-md-6">
     <div class="ich-card">
       <div class="ich-sec">Bed occupancy</div>
@@ -73,6 +82,8 @@
       <div class="ich-label">{{ $occupancy }}% occupied &middot; {{ $freeBeds }} free</div>
     </div>
   </div>
+  @endif
+  @if ($show['finance'])
   <div class="col-md-6">
     <div class="ich-card">
       <div class="ich-sec">Finance</div>
@@ -92,18 +103,28 @@
       </div>
     </div>
   </div>
+  @endif
 </div>
 
 {{-- clinical activity --}}
 <div class="row">
+  @if ($show['prescriptions'])
   <div class="col-md-3 col-sm-6"><div class="ich-card"><div class="ich-num">{{ number_format($totalPrescriptions) }}</div><div class="ich-label">Prescriptions</div></div></div>
+  @endif
+  @if ($show['lab'])
   <div class="col-md-3 col-sm-6"><div class="ich-card"><div class="ich-num">{{ number_format($totalLabTests) }}</div><div class="ich-label">Lab tests</div></div></div>
+  @endif
+  @if ($show['reports'])
   <div class="col-md-3 col-sm-6"><div class="ich-card"><div class="ich-num">{{ number_format($totalReports) }}</div><div class="ich-label">Diagnostic reports</div></div></div>
+  @endif
+  @if ($show['medicines'])
   <div class="col-md-3 col-sm-6"><div class="ich-card"><div class="ich-num">{{ number_format($totalMedicines) }}</div><div class="ich-label">Medicines</div></div></div>
+  @endif
 </div>
 
 {{-- recent activity --}}
 <div class="row">
+  @if ($show['patients'])
   <div class="col-md-6">
     <div class="ich-card">
       <div class="ich-sec">Recent patients</div>
@@ -126,6 +147,8 @@
       @endif
     </div>
   </div>
+  @endif
+  @if ($show['appointments'])
   <div class="col-md-6">
     <div class="ich-card">
       <div class="ich-sec">Recent appointments</div>
@@ -148,5 +171,14 @@
       @endif
     </div>
   </div>
+  @endif
 </div>
+
+@if (! in_array(true, $show, true))
+<div class="row">
+  <div class="col-md-12">
+    <div class="ich-card"><div class="ich-empty">Your role has no dashboard figures. Use the menu on the left to open the screens you work in.</div></div>
+  </div>
+</div>
+@endif
 @endsection
