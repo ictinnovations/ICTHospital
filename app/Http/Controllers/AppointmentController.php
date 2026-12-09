@@ -84,8 +84,12 @@ class AppointmentController extends BaseController
     public function store(Request $request)
     {
         // The clash check and the insert share one transaction so two clerks
-        // booking the same slot at the same moment cannot both get through.
+        // booking the same slot at the same moment cannot both get through. The
+        // doctor lock comes first, before validation reads anything, so the second
+        // clerk waits and then gets "already booked" rather than a database error.
         $appointment = DB::transaction(function () use ($request) {
+            Appointment::lockDoctor($request->input('doctor'));
+
             return Appointment::create($this->validated($request));
         });
 
@@ -114,6 +118,8 @@ class AppointmentController extends BaseController
         $appointment = Appointment::findOrFail($id);
 
         DB::transaction(function () use ($request, $appointment) {
+            // The doctor the appointment is moving to, or staying with.
+            Appointment::lockDoctor($request->input('doctor'));
             $appointment->update($this->validated($request, $appointment->id));
         });
 
@@ -208,15 +214,16 @@ class AppointmentController extends BaseController
      * again. Touching ends do not count as a clash: 09:00-09:15 and 09:15-09:30
      * are back to back, which is the normal way a clinic runs.
      *
-     * Callers run this inside the transaction that writes the row, and the read
-     * takes a lock, so two clerks booking the same slot at once cannot both pass
-     * the check before either insert lands.
+     * Callers run this inside the transaction that writes the row, after
+     * Appointment::lockDoctor(), so two clerks booking the same doctor at once
+     * take turns. The read is a locking read as well, so it always sees the
+     * latest committed bookings whatever else the transaction read before it.
      */
     private function assertNoClash($doctorId, Carbon $start, Carbon $end, $ignoreId = null)
     {
         $clash = Appointment::query()
             ->lockForUpdate()
-            ->where('doctor', $doctorId)
+            ->where('doctor', (string) $doctorId)
             ->whereNotIn('status', ['cancelled', 'no show'])
             ->when($ignoreId, fn ($q) => $q->where('id', '<>', $ignoreId))
             ->where('s_time', '<', $end->toDateTimeString())

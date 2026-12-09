@@ -112,6 +112,8 @@ class ConsultationController extends BaseController
         }
 
         $message = DB::transaction(function () use ($visit, $patient, $data, $clean, $gynae) {
+            // Saving can move the visit to "in consultation", which issues a token.
+            Appointment::lockDoctor($visit->doctor);
             $c = Consultation::firstOrNew(['appointment_id' => $visit->id]);
             $c->fill([
                 'patient_id' => $patient->id, 'doctor_id' => $visit->doctor, 'date' => $c->date ?: ($visit->date ?: now()->toDateString()),

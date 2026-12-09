@@ -68,7 +68,11 @@ class OpdController extends BaseController
     /** Check in: the patient is at the desk. Gives the next token for that doctor that day. */
     public function checkIn($id)
     {
-        DB::transaction(function () use ($id) {
+        // Doctor first, then the visit: the same order as every booking path, so a
+        // check-in and a walk-in for the same doctor queue instead of deadlocking.
+        $doctor = Appointment::whereKey($id)->value('doctor');
+        DB::transaction(function () use ($id, $doctor) {
+            Appointment::lockDoctor($doctor);
             $a = Appointment::lockForUpdate()->findOrFail($id);
             if ($a->token_no === null) {
                 $a->token_no = $this->nextToken($a->doctor, $a->date);
@@ -86,7 +90,12 @@ class OpdController extends BaseController
     public function callIn($id)
     {
         $a = Appointment::findOrFail($id);
-        $a->update(['status' => 'in consultation', 'consult_started_at' => now(), 'checked_in_at' => $a->checked_in_at ?: now()]);
+        // Calling in a visit that was never checked in issues its token, so it
+        // takes the same doctor lock as check in.
+        DB::transaction(function () use ($a) {
+            Appointment::lockDoctor($a->doctor);
+            $a->update(['status' => 'in consultation', 'consult_started_at' => now(), 'checked_in_at' => $a->checked_in_at ?: now()]);
+        });
 
         return back()->with('success', 'Called in.');
     }
@@ -110,6 +119,7 @@ class OpdController extends BaseController
         ]);
 
         $visit = DB::transaction(function () use ($data) {
+            Appointment::lockDoctor($data['doctor']);
             $start = now()->second(0);
             $end = $start->copy()->addMinutes(15);
 
