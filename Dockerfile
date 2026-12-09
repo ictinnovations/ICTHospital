@@ -1,5 +1,4 @@
-# Laravel 11 dev image for ICTSchool (and the ICTHospital rebuild).
-# Base image php:8.3-cli is already pulled locally, so this builds fast.
+# Development image for ICTHospital (Laravel 12, PHP 8.3), used by docker-compose.yml.
 FROM php:8.3-cli
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -15,5 +14,5 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /app
 EXPOSE 8000
 
-# Keep the container alive; we drive artisan/composer with `docker compose exec`.
+# docker-compose.yml sets the start command; on its own the container just stays up.
 CMD ["sleep", "infinity"]

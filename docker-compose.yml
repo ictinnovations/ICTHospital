@@ -1,7 +1,6 @@
 services:
   db:
     image: mariadb:11
-    container_name: icthosp-db
     environment:
       MARIADB_ROOT_PASSWORD: root
       MARIADB_DATABASE: icthospital
@@ -19,16 +18,17 @@ services:
 
   app:
     build: .
-    container_name: icthosp-app
     depends_on:
       db:
         condition: service_healthy
+    # the repository itself is the application
     volumes:
-      - ./src:/app
+      - .:/app
     ports:
       - "8082:8000"
     working_dir: /app
-    command: php artisan serve --host=0.0.0.0 --port=8000
+    # first start on a fresh clone creates .env, vendor/ and the app key (see docker/start.sh)
+    command: sh docker/start.sh
 
 volumes:
   dbdata:
