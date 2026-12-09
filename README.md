@@ -206,14 +206,17 @@ they exist.
 
 ### Docker
 
-A development environment is included:
+A development environment is included. From a fresh clone:
 
 ```bash
 docker compose up -d
 docker compose exec app php artisan migrate --seed
 ```
 
-The application is then on http://localhost:8082.
+The first start creates `.env`, installs the Composer packages and generates the app key, so
+give it a few minutes before running the migration (`docker compose logs -f app` shows when it
+is serving). The application is then on http://localhost:8082. Sign in as `admin` / `123456`
+and change that password.
 
 ## Schema modernisation
 
