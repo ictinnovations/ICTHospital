@@ -88,12 +88,12 @@ class PatientTest extends TestCase
         $this->assertSame('000002', $second->patient_id);
 
         // Deleting the newest must not hand its number to the next registration,
-        // which is what a count-based ID would do.
+        // which is what MAX() + 1 did.
         $staff->delete('/patients/' . $second->id);
         $staff->post('/patients', ['name' => 'Third Patient']);
 
         $third = Patient::where('name', 'Third Patient')->first();
-        $this->assertSame('000002', $third->patient_id);
+        $this->assertSame('000003', $third->patient_id);
         $this->assertSame(2, Patient::count());
     }
 

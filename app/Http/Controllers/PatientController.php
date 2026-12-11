@@ -92,9 +92,9 @@ class PatientController extends BaseController
         // empty string when a patient had no login, so that convention is kept.
         $data['ion_user_id'] = '';
 
-        // The id is derived from the highest one already issued, so reading it and
-        // inserting have to be one atomic step. Two clerks registering a walk-in at
-        // the same moment would otherwise both read the same number and both use it.
+        // The id comes from a locked counter, so taking it and inserting have to be
+        // one atomic step. Two clerks registering a walk-in at the same moment would
+        // otherwise both read the same number and both use it.
         $patient = DB::transaction(function () use ($data) {
             $data['patient_id'] = $this->nextPatientId();
 
@@ -308,22 +308,34 @@ class PatientController extends BaseController
     }
 
     /**
-     * Sequential patient ID.
+     * Sequential patient ID that is never issued twice.
      *
-     * Derived from the highest existing numeric ID rather than a row count, so
-     * deleting a record cannot hand the next patient a number already in use.
+     * Taken from a counter that only moves forward, so deleting the newest patient
+     * does not hand their number to the next registration, which MAX() + 1 did. The
+     * highest number in the table still counts, in case rows were added outside the
+     * application.
      *
-     * Must be called inside a transaction. The read takes a lock so a second
-     * registration waits rather than reading the same highest value.
+     * Must be called inside a transaction, before anything else in it reads. The
+     * counter row lock makes a second registration wait for the first to commit.
      */
     private function nextPatientId()
     {
-        $highest = Patient::query()
-            ->lockForUpdate()
+        $counter = DB::table('id_counter')->where('name', 'patient')->lockForUpdate()->first();
+
+        if (! $counter) {
+            DB::table('id_counter')->insertOrIgnore(['name' => 'patient', 'value' => 0]);
+            $counter = DB::table('id_counter')->where('name', 'patient')->lockForUpdate()->first();
+        }
+
+        $highest = (int) Patient::query()
             ->selectRaw('MAX(CAST(patient_id AS UNSIGNED)) AS n')
             ->value('n');
 
-        return str_pad((string) (((int) $highest) + 1), 6, '0', STR_PAD_LEFT);
+        $next = max((int) $counter->value, $highest) + 1;
+
+        DB::table('id_counter')->where('name', 'patient')->update(['value' => $next]);
+
+        return str_pad((string) $next, 6, '0', STR_PAD_LEFT);
     }
 
     /** Stores an uploaded photo and returns its public path, or null if none was sent. */

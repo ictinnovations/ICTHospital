@@ -37,9 +37,9 @@ Where it stands:
 - **Ready to try.** Install it, load the demonstration data, and the whole workflow runs
   end to end: register a patient, book them in, admit them, prescribe, order bloods,
   dispense, bill, and read the reports
-- **Tested.** 255 feature tests covering the clinical modules, the permission rules and
+- **Tested.** 276 tests covering the clinical modules, the permission rules and
   the writes that used to race. CI runs them on every push, alongside a dependency
-  advisory check
+  advisory check and an upgrade test that migrates a legacy database on MariaDB
 - **Not yet proven in production.** The screens are new and have automated coverage
   rather than years of use behind them. Read the two sections near the end of this file
   before you put real patients in it
@@ -240,6 +240,16 @@ clean the data and run it again. On a clean database it converts 41 date columns
 
 The same work runs from a migration, so `php artisan migrate` upgrades an existing
 install. Read the report before applying it to live data, and take a backup.
+
+CI checks that path too. `tests/Upgrade` builds the legacy schema on MariaDB, fills it with
+the rows the old application wrote (blank dates, a date typed as free text, an appointment
+for a deleted patient), migrates it and compares the result with a fresh install. The only
+differences allowed are the columns the report skipped. Run it locally against a throwaway
+database whose name ends in `_test`:
+
+```bash
+DB_CONNECTION=mariadb DB_DATABASE=icthospital_test vendor/bin/phpunit --testsuite=Upgrade
+```
 
 ### The school tables are gone
 

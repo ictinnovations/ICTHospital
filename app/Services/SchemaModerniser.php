@@ -185,7 +185,9 @@ class SchemaModerniser
                 continue;
             }
 
-            // An empty string is not a date. Make it absent instead.
+            // An empty string is not a date. Make it absent instead. The legacy
+            // column is NOT NULL, so it has to accept NULL before the blanks can go.
+            $this->allowNull($table, $column);
             DB::table($table)->where($column, '')->update([$column => null]);
 
             DB::statement(sprintf(
@@ -266,6 +268,7 @@ class SchemaModerniser
                     continue;
                 }
 
+                $this->allowNull($table, $column);
                 DB::table($table)->where($column, '')->update([$column => null]);
 
                 DB::statement(sprintf(
@@ -280,6 +283,26 @@ class SchemaModerniser
 
                 $this->note('linked', $target, 'foreign key to ' . $parent . '.id');
             }
+        }
+    }
+
+    /**
+     * Let a column hold NULL, keeping its current type.
+     *
+     * Legacy columns are NOT NULL and hold '' for "no value". Those blanks are set to
+     * NULL before the type changes, which fails on a NOT NULL column, so this runs
+     * first. A fresh install has no rows and never noticed; an upgrade did.
+     */
+    protected function allowNull($table, $column)
+    {
+        $type = DB::selectOne(
+            'select column_type as t from information_schema.columns
+              where table_schema = database() and table_name = ? and column_name = ?',
+            [$table, $column]
+        );
+
+        if ($type) {
+            DB::statement(sprintf('ALTER TABLE `%s` MODIFY `%s` %s NULL', $table, $column, $type->t));
         }
     }
 
