@@ -1,0 +1,44 @@
+# ICTHospital with MariaDB, using the published image.
+#
+#   docker compose -f docker/production/compose.yml up -d
+#
+# Then open http://localhost:8080 and sign in as admin / 123456. Change that password, and change
+# the database passwords below before you put real patient data in it.
+
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: change-me-root
+      MARIADB_DATABASE: icthospital
+      MARIADB_USER: icthospital
+      MARIADB_PASSWORD: change-me
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    image: ictinnovations/icthospital:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_URL: http://localhost:8080
+      DB_HOST: db
+      DB_DATABASE: icthospital
+      DB_USERNAME: icthospital
+      DB_PASSWORD: change-me
+    ports:
+      - "8080:80"
+    volumes:
+      - storage:/var/www/html/storage
+
+volumes:
+  dbdata:
+  storage:

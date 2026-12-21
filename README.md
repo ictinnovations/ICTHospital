@@ -204,7 +204,42 @@ php artisan serve
 are secrets, they are in `.gitignore`, and the API guard returns a server error until
 they exist.
 
-### Docker
+### Docker image
+
+A ready-to-run image is published on Docker Hub as
+[`ictinnovations/icthospital`](https://hub.docker.com/r/ictinnovations/icthospital) and on GHCR as
+`ghcr.io/ictinnovations/icthospital`. It needs only a MariaDB or MySQL database. The quickest start
+uses the compose file in this repository, which brings up both:
+
+```bash
+curl -O https://raw.githubusercontent.com/ictinnovations/ICTHospital/main/docker/production/compose.yml
+docker compose up -d
+```
+
+Open http://localhost:8080 after about 30 seconds, sign in as `admin` / `123456` and change that
+password. Change the database passwords in `compose.yml` before you store real patient data.
+
+To use a database you already run, pass its details to the container:
+
+```bash
+docker run -d --name icthospital -p 8080:80 \
+  -e DB_HOST=your-db-host -e DB_DATABASE=icthospital \
+  -e DB_USERNAME=icthospital -e DB_PASSWORD=secret \
+  -e APP_URL=https://hospital.example.com \
+  -v icthospital-storage:/var/www/html/storage \
+  ictinnovations/icthospital
+```
+
+Every start runs the migrations and the seeder, both safe to repeat, so pulling a newer image
+and recreating the container is the whole upgrade. The first start creates the app key and the
+Passport keys and keeps them in the storage volume, with uploads and logs, so keep that volume.
+You can set `APP_KEY` yourself instead. Any `APP_`, `DB_`, `MAIL_`, `SESSION_`, `CACHE_`,
+`QUEUE_` or `CRON_` variable is passed to the application. Reminders run inside the container;
+set `ICTHOSPITAL_SCHEDULER=0` if an outside cron runs `php artisan schedule:run` instead.
+
+Put a TLS proxy such as Caddy, Traefik or nginx in front of it for anything beyond a local test.
+
+### Docker development environment
 
 A development environment is included. From a fresh clone:
 

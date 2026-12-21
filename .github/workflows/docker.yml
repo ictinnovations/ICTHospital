@@ -1,0 +1,137 @@
+name: Docker
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      no_cache:
+        description: Rebuild without the layer cache, so the image picks up current OS and PHP security updates
+        type: boolean
+        default: false
+  # Weekly cache-free rebuild, so the published image does not keep old OS and PHP packages.
+  schedule:
+    - cron: '27 3 * * 1'
+
+env:
+  IMAGE: ghcr.io/ictinnovations/icthospital
+  DOCKERHUB_IMAGE: docker.io/ictinnovations/icthospital
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/production/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: icthospital:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          no-cache: ${{ github.event_name == 'schedule' || inputs.no_cache == true }}
+
+      # Same layout as docker/production/compose.yml, with the image just built.
+      - name: Start MariaDB and the app
+        run: |
+          docker network create icth
+          docker run -d --name db --network icth \
+            -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=icthospital \
+            -e MARIADB_USER=icthospital -e MARIADB_PASSWORD=ci-secret \
+            mariadb:11
+          for i in $(seq 1 30); do
+            docker exec db healthcheck.sh --connect --innodb_initialized 2>/dev/null && break
+            sleep 2
+          done
+          docker run -d --name app --network icth -p 8080:80 \
+            -e DB_PASSWORD=ci-secret -e APP_URL=http://localhost:8080 \
+            icthospital:ci
+
+      - name: Wait for the sign-in page
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8080/ | grep -qi 'password'; then
+              echo "serving after $((i * 3))s"; exit 0
+            fi
+            if [ -z "$(docker ps -q -f name=^app$ -f status=running)" ]; then
+              echo "container is no longer running"; break
+            fi
+            sleep 3
+          done
+          echo "sign-in page never appeared"; exit 1
+
+      # Logs in as the seeded admin and opens every page that takes no parameters.
+      - name: Smoke test every page
+        run: |
+          out=$(SMOKE_CONTAINER=app bash smoke-test.sh http://localhost:8080 admin 123456 2>&1) || true
+          echo "$out" | tail -30
+          echo "$out" | grep -q '2xx OK *: *[1-9]' || { echo "no page served after sign-in"; exit 1; }
+          echo "$out" | grep -q '5xx SERVER ERROR *: *0$' || { echo "server errors found"; exit 1; }
+
+      - name: Restart keeps data and keys
+        run: |
+          before=$(docker exec app md5sum storage/app/.app_key storage/oauth-private.key)
+          docker restart app
+          sleep 20
+          after=$(docker exec app md5sum storage/app/.app_key storage/oauth-private.key)
+          [ "$before" = "$after" ]
+          curl -fsS http://127.0.0.1:8080/ >/dev/null
+
+      - name: Container logs
+        if: always()
+        run: docker logs app 2>&1 | tail -80
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        if: github.event_name != 'pull_request'
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ${{ env.IMAGE }}
+            ${{ env.DOCKERHUB_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=icthospital
+            org.opencontainers.image.description=Open source hospital management system. Patients, appointments, beds, prescriptions, laboratory, pharmacy and invoicing.
+            org.opencontainers.image.vendor=ICT Innovations
+            org.opencontainers.image.url=https://www.icthospital.com
+            org.opencontainers.image.licenses=GPL-3.0
+
+      - uses: docker/build-push-action@v6
+        if: github.event_name != 'pull_request'
+        with:
+          context: .
+          file: docker/production/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          no-cache: ${{ github.event_name == 'schedule' || inputs.no_cache == true }}

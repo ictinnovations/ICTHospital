@@ -7,6 +7,8 @@
 #
 # Usage: bash smoke-test.sh [base-url] [login] [password]
 # The app must be running: docker compose up -d
+# To test a plain container instead (such as the production image), name it:
+#   SMOKE_CONTAINER=app bash smoke-test.sh http://localhost:8080
 #
 # Copyright (c) ICT Innovations <https://www.ictinnovations.com>
 # Part of ICTHospital <https://www.icthospital.com>
@@ -18,10 +20,14 @@ PASS="${3:-123456}"
 JAR="$(mktemp)"
 OUT="$(mktemp)"
 
-cd ~/dev/icthospital-app 2>/dev/null || true
-
-# The Docker daemon lives inside WSL, so containers stop when the VM does.
-docker compose up -d >/dev/null 2>&1
+if [ -n "$SMOKE_CONTAINER" ]; then
+  artisan() { docker exec -u www-data "$SMOKE_CONTAINER" php artisan "$@"; }
+else
+  cd ~/dev/icthospital-app 2>/dev/null || true
+  # The Docker daemon lives inside WSL, so containers stop when the VM does.
+  docker compose up -d >/dev/null 2>&1
+  artisan() { docker compose exec -T app php artisan "$@"; }
+fi
 for i in $(seq 1 30); do
   curl -s -o /dev/null --max-time 2 "$BASE/" && break
   sleep 2
@@ -29,7 +35,7 @@ done
 
 echo "collecting routes..."
 # route:list --json escapes slashes as \/ ; strip the backslashes out.
-docker compose exec -T app php artisan route:list --json 2>/dev/null \
+artisan route:list --json 2>/dev/null \
   | tr ',' '\n' \
   | grep -oE '"uri":"[^"]*"' \
   | sed 's/"uri":"//; s/"$//' \
